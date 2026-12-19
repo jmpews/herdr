@@ -653,6 +653,33 @@ impl ClientShellState {
                     Err(_) => (true, Vec::new()),
                 };
             }
+            PendingEndpointKind::AgentSessionIdCopy => {
+                return match result {
+                    Ok(crate::api::schema::ResponseResult::PaneInfo { pane }) => {
+                        if let Some(session_id) = pane
+                            .agent_session
+                            .as_ref()
+                            .map(|session| session.value.as_str())
+                            .filter(|value| !value.is_empty())
+                        {
+                            (
+                                false,
+                                vec![ClientShellAction::ClipboardWrite(
+                                    session_id.as_bytes().to_vec(),
+                                )],
+                            )
+                        } else {
+                            self.set_endpoint_error("pane has no agent session id");
+                            (true, Vec::new())
+                        }
+                    }
+                    Ok(_) => {
+                        self.set_endpoint_error("endpoint returned an unexpected pane result");
+                        (true, Vec::new())
+                    }
+                    Err(_) => (true, Vec::new()),
+                };
+            }
             PendingEndpointKind::WordSelection {
                 pane_id,
                 absolute_row,

@@ -523,6 +523,8 @@ pub(super) enum ClientContextMenuAction {
     SplitRight,
     SplitDown,
     Zoom,
+    CopyPaneId,
+    CopySessionId,
     ToggleRightClickPassthrough,
     ClosePane,
 }
@@ -643,6 +645,7 @@ pub(super) enum PendingEndpointKind {
         forced: bool,
     },
     SelectionCopy,
+    AgentSessionIdCopy,
     PaneScroll {
         pane_id: String,
         serial: u64,

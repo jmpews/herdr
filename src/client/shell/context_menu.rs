@@ -67,6 +67,8 @@ impl ClientContextMenuOverlay {
                     item("Split right", Action::SplitRight),
                     item("Split down", Action::SplitDown),
                     item("Zoom", Action::Zoom),
+                    item("Copy pane ID", Action::CopyPaneId),
+                    item("Copy session ID", Action::CopySessionId),
                     item(
                         if *right_click_passthrough {
                             "Use Herdr right-click menu"
@@ -436,6 +438,18 @@ impl ClientShellState {
                 }),
                 outcome,
             ),
+            ClientContextMenuAction::CopyPaneId => {
+                outcome
+                    .actions
+                    .push(ClientShellAction::ClipboardWrite(pane_id.into_bytes()));
+            }
+            ClientContextMenuAction::CopySessionId => {
+                self.push_endpoint_method_with_kind(
+                    Method::PaneGet(PaneTarget { pane_id }),
+                    PendingEndpointKind::AgentSessionIdCopy,
+                    outcome,
+                );
+            }
             ClientContextMenuAction::ToggleRightClickPassthrough => self.push_endpoint_method(
                 Method::PaneInputSet(PaneInputSetParams {
                     pane_id,

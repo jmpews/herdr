@@ -527,3 +527,187 @@ fn close_confirmation_error_becomes_client_owned_overlay_and_stable_workspace_cl
             if params.workspace_id == "ws_1" && !params.close_group
     ));
 }
+
+#[test]
+fn pane_context_menu_copies_pane_id_and_agent_session_id() {
+    let mut state = ClientShellState::new(ClientShellConfig::from_config(&Config::default()));
+    state.set_snapshot(Box::new(snapshot()));
+    state.set_pane_surface(surface());
+    state.compose(106, 24).expect("composed frame");
+
+    let pane = state.hits.panes[0].rect;
+    state.handle_raw_events(vec![RawInputEvent::Mouse(crossterm::event::MouseEvent {
+        kind: MouseEventKind::Down(MouseButton::Right),
+        column: pane.x + 1,
+        row: pane.y,
+        modifiers: KeyModifiers::empty(),
+    })]);
+    state.compose(106, 24).expect("pane context menu");
+    let copy_pane_index = match state.overlay.as_ref() {
+        Some(ClientShellOverlay::ContextMenu(menu)) => menu
+            .items()
+            .iter()
+            .position(|item| item.action == ClientContextMenuAction::CopyPaneId)
+            .expect("copy pane id item"),
+        _ => panic!("pane context menu"),
+    };
+    let copy_pane_row = state.hits.context_menu_rows[copy_pane_index].0;
+    let copy_pane_outcome =
+        state.handle_raw_events(vec![RawInputEvent::Mouse(crossterm::event::MouseEvent {
+            kind: MouseEventKind::Down(MouseButton::Left),
+            column: copy_pane_row.x + 1,
+            row: copy_pane_row.y,
+            modifiers: KeyModifiers::empty(),
+        })]);
+    assert!(matches!(
+        &copy_pane_outcome.actions[..],
+        [ClientShellAction::ClipboardWrite(bytes)] if bytes == b"pane_1"
+    ));
+
+    state.compose(106, 24).expect("composed frame");
+    state.handle_raw_events(vec![RawInputEvent::Mouse(crossterm::event::MouseEvent {
+        kind: MouseEventKind::Down(MouseButton::Right),
+        column: pane.x + 1,
+        row: pane.y,
+        modifiers: KeyModifiers::empty(),
+    })]);
+    state.compose(106, 24).expect("pane context menu");
+    let copy_session_index = match state.overlay.as_ref() {
+        Some(ClientShellOverlay::ContextMenu(menu)) => menu
+            .items()
+            .iter()
+            .position(|item| item.action == ClientContextMenuAction::CopySessionId)
+            .expect("copy session id item"),
+        _ => panic!("pane context menu"),
+    };
+    let copy_session_row = state.hits.context_menu_rows[copy_session_index].0;
+    let copy_session_outcome =
+        state.handle_raw_events(vec![RawInputEvent::Mouse(crossterm::event::MouseEvent {
+            kind: MouseEventKind::Down(MouseButton::Left),
+            column: copy_session_row.x + 1,
+            row: copy_session_row.y,
+            modifiers: KeyModifiers::empty(),
+        })]);
+    let [ClientShellAction::Endpoint { request, .. }] = &copy_session_outcome.actions[..] else {
+        panic!("copy session id should query pane.get");
+    };
+    assert!(matches!(
+        &request.method,
+        crate::api::schema::Method::PaneGet(target) if target.pane_id == "pane_1"
+    ));
+
+    let pane_with_session: crate::api::schema::PaneInfo =
+        serde_json::from_value(serde_json::json!({
+            "pane_id": "pane_1",
+            "terminal_id": "term_1",
+            "workspace_id": "ws_1",
+            "tab_id": "tab_1",
+            "focused": true,
+            "agent_status": "idle",
+            "agent_session": {
+                "source": "herdr:claude",
+                "agent": "claude",
+                "kind": "id",
+                "value": "sess-abc-123"
+            },
+            "revision": 1
+        }))
+        .expect("valid pane info");
+    let (repaint, actions) = state.handle_endpoint_result(
+        "boot-1",
+        &request.id,
+        Ok(crate::api::schema::ResponseResult::PaneInfo {
+            pane: pane_with_session,
+        }),
+    );
+    assert!(!repaint);
+    assert!(matches!(
+        &actions[..],
+        [ClientShellAction::ClipboardWrite(bytes)] if bytes == b"sess-abc-123"
+    ));
+
+    // Missing agent session reports a transient error instead of writing to the clipboard.
+    state.handle_raw_events(vec![RawInputEvent::Mouse(crossterm::event::MouseEvent {
+        kind: MouseEventKind::Down(MouseButton::Right),
+        column: pane.x + 1,
+        row: pane.y,
+        modifiers: KeyModifiers::empty(),
+    })]);
+    state.compose(106, 24).expect("pane context menu");
+    let copy_session_row = state.hits.context_menu_rows[copy_session_index].0;
+    let outcome =
+        state.handle_raw_events(vec![RawInputEvent::Mouse(crossterm::event::MouseEvent {
+            kind: MouseEventKind::Down(MouseButton::Left),
+            column: copy_session_row.x + 1,
+            row: copy_session_row.y,
+            modifiers: KeyModifiers::empty(),
+        })]);
+    let [ClientShellAction::Endpoint { request, .. }] = &outcome.actions[..] else {
+        panic!("copy session id should query pane.get");
+    };
+    let pane_without_session: crate::api::schema::PaneInfo =
+        serde_json::from_value(serde_json::json!({
+            "pane_id": "pane_1",
+            "terminal_id": "term_1",
+            "workspace_id": "ws_1",
+            "tab_id": "tab_1",
+            "focused": true,
+            "agent_status": "unknown",
+            "revision": 1
+        }))
+        .expect("valid pane info");
+    let (repaint, actions) = state.handle_endpoint_result(
+        "boot-1",
+        &request.id,
+        Ok(crate::api::schema::ResponseResult::PaneInfo {
+            pane: pane_without_session,
+        }),
+    );
+    assert!(repaint);
+    assert!(actions.is_empty());
+    assert_eq!(
+        state.endpoint_error.as_deref(),
+        Some("pane has no agent session id")
+    );
+}
+
+#[test]
+fn right_clicking_sidebar_agent_opens_pane_context_menu() {
+    let mut state = ClientShellState::new(ClientShellConfig::from_config(&Config::default()));
+    let mut projected = snapshot();
+    projected.agents.push(crate::protocol::ClientShellAgent {
+        pane_id: "pane_1".into(),
+        workspace_id: "ws_1".into(),
+        tab_id: "tab_1".into(),
+        name: Some("claude-1".into()),
+        display_agent: Some("claude".into()),
+        agent: Some("claude".into()),
+        title: Some("working".into()),
+        terminal_title: None,
+        terminal_title_stripped: None,
+        agent_status: crate::api::schema::AgentStatus::Working,
+        state_change_seq: 1,
+        state_labels: Vec::new(),
+        tokens: Vec::new(),
+        focused: true,
+    });
+    projected.agent_order = vec!["pane_1".into()];
+    state.set_snapshot(Box::new(projected));
+    state.set_pane_surface(surface());
+    state.compose(106, 24).expect("composed frame");
+
+    let agent_row = state.hits.agents.first().expect("sidebar agent hit row").0;
+    state.handle_raw_events(vec![RawInputEvent::Mouse(crossterm::event::MouseEvent {
+        kind: MouseEventKind::Down(MouseButton::Right),
+        column: agent_row.x + 1,
+        row: agent_row.y,
+        modifiers: KeyModifiers::empty(),
+    })]);
+    assert!(matches!(
+        state.overlay,
+        Some(ClientShellOverlay::ContextMenu(ClientContextMenuOverlay {
+            target: ClientContextMenuTarget::Pane { ref pane_id, .. },
+            ..
+        })) if pane_id == "pane_1"
+    ));
+}
