@@ -229,7 +229,7 @@ operations::define_operations! {
     PaneSetPtySize(PaneSetPtySizeParams) => "pane.set_pty_size", true, false;
     PaneList(PaneListParams) => "pane.list", false, false;
     PaneCurrent(PaneCurrentParams) => "pane.current", false, false;
-    PaneGet(PaneTarget) => "pane.get", false, false;
+    PaneGet(PaneTarget) => "pane.get", false, true;
     PaneTurns(PaneTurnsParams) => "pane.turns", false, false;
     PaneFocus(PaneTarget) => "pane.focus", true, true;
     PaneInputSet(PaneInputSetParams) => "pane.input.set", true, true;

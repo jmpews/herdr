@@ -251,6 +251,10 @@ mod tests {
             Some("0301d288ba198ddaa427dd7421c71911cccaf4ea03544531efa8b67ca21b08f6")
         );
         assert_eq!(
+            actual.remove("pane.get").as_deref(),
+            Some("c7d8d69186e7ac9806b4b20ad78e88a3bd37dcc2d57435cef107698bf9124643")
+        );
+        assert_eq!(
             actual.remove("pane.link.resolve").as_deref(),
             Some("f5e4a3e01453ae7b188f127ce951c12c20e0bebcc17cc364eeb6d1a01fd5bf81")
         );
@@ -311,6 +315,11 @@ mod tests {
         ));
         assert!(supports_client_shell_method(&Method::ServerReloadConfig(
             crate::api::schema::EmptyParams::default(),
+        )));
+        assert!(supports_client_shell_method(&Method::PaneGet(
+            crate::api::schema::PaneTarget {
+                pane_id: "w1:p1".into(),
+            },
         )));
         assert!(supports_client_shell_method(&Method::PaneLinkActivate(
             crate::api::schema::PaneLinkActivateParams {

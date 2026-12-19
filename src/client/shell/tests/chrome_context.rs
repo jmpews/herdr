@@ -531,6 +531,12 @@ fn close_confirmation_error_becomes_client_owned_overlay_and_stable_workspace_cl
 #[test]
 fn pane_context_menu_copies_pane_id_and_agent_session_id() {
     let mut state = ClientShellState::new(ClientShellConfig::from_config(&Config::default()));
+    state.set_endpoint_methods(Some(
+        crate::server::client_commands::supported_client_shell_method_names()
+            .iter()
+            .map(|method| (*method).to_owned())
+            .collect(),
+    ));
     state.set_snapshot(Box::new(snapshot()));
     state.set_pane_surface(surface());
     state.compose(106, 24).expect("composed frame");
