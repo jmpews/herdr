@@ -2,6 +2,20 @@ use super::*;
 
 const COPY_FEEDBACK_VALUE_MAX_CHARS: usize = 36;
 
+fn strip_workspace_prefix<'a>(workspace_id: &str, id: &'a str) -> &'a str {
+    id.strip_prefix(workspace_id)
+        .and_then(|rest| rest.strip_prefix(':'))
+        .unwrap_or(id)
+}
+
+fn format_full_pane_id(machine: &str, workspace_id: &str, tab_id: &str, pane_id: &str) -> String {
+    format!(
+        "{machine}/{workspace_id}/{}/{}",
+        strip_workspace_prefix(workspace_id, tab_id),
+        strip_workspace_prefix(workspace_id, pane_id),
+    )
+}
+
 pub(super) fn format_copy_feedback(label: &str, value: &str) -> String {
     let char_count = value.chars().count();
     if char_count <= COPY_FEEDBACK_VALUE_MAX_CHARS {
@@ -173,6 +187,7 @@ impl ClientShellState {
             target: ClientContextMenuTarget::Pane {
                 pane_id,
                 workspace_id: pane.workspace_id.clone(),
+                tab_id: pane.tab_id.clone(),
                 source_pane_id,
                 has_manual_label: pane.label.is_some(),
                 right_click_passthrough: pane.right_click_passthrough,
@@ -220,12 +235,14 @@ impl ClientShellState {
             ClientContextMenuTarget::Pane {
                 pane_id,
                 workspace_id,
+                tab_id,
                 source_pane_id,
                 right_click_passthrough,
                 ..
             } => self.activate_pane_context_action(
                 pane_id,
                 workspace_id,
+                tab_id,
                 source_pane_id,
                 right_click_passthrough,
                 action,
@@ -375,6 +392,7 @@ impl ClientShellState {
         &mut self,
         pane_id: String,
         workspace_id: String,
+        tab_id: String,
         source_pane_id: Option<String>,
         right_click_passthrough: bool,
         action: ClientContextMenuAction,
@@ -453,11 +471,17 @@ impl ClientShellState {
                 outcome,
             ),
             ClientContextMenuAction::CopyPaneId => {
-                let feedback = format_copy_feedback("copied pane id", &pane_id);
+                let machine = if self.active_endpoint_id.is_local() {
+                    "local"
+                } else {
+                    self.active_endpoint_label()
+                };
+                let full_id = format_full_pane_id(machine, &workspace_id, &tab_id, &pane_id);
+                let feedback = format_copy_feedback("copied pane id", &full_id);
                 outcome
                     .actions
                     .push(ClientShellAction::ClipboardWriteWithFeedback {
-                        bytes: pane_id.into_bytes(),
+                        bytes: full_id.into_bytes(),
                         feedback,
                     });
             }

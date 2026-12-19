@@ -562,7 +562,8 @@ fn pane_context_menu_copies_pane_id_and_agent_session_id() {
     assert!(matches!(
         &copy_pane_outcome.actions[..],
         [ClientShellAction::ClipboardWriteWithFeedback { bytes, feedback }]
-            if bytes == b"pane_1" && feedback == "copied pane id: pane_1"
+            if bytes == b"local/ws_1/tab_1/pane_1"
+                && feedback == "copied pane id: local/ws_1/tab_1/pane_1"
     ));
 
     state.compose(106, 24).expect("composed frame");
@@ -789,5 +790,65 @@ fn right_clicking_sidebar_agent_opens_pane_context_menu() {
             target: ClientContextMenuTarget::Pane { ref pane_id, .. },
             ..
         })) if pane_id == "pane_1"
+    ));
+}
+
+#[test]
+fn copy_pane_id_formats_remote_machine_and_strips_workspace_prefix() {
+    let mut state = ClientShellState::new(ClientShellConfig::from_config(&Config::default()));
+    let remote =
+        SavedSshEndpoint::new("m4pro-14", "m4pro-14", "default").expect("saved ssh endpoint");
+    let remote_id = ClientEndpointId::Ssh(remote.id.clone());
+    state.set_endpoint_catalog(&[remote]);
+    state.set_endpoint_status(&remote_id, ClientEndpointStatus::Online);
+
+    let mut projected = snapshot();
+    projected.workspaces[0].workspace_id = "wH".into();
+    projected.workspaces[0].active_tab_id = "wH:tG".into();
+    projected.tabs[0].workspace_id = "wH".into();
+    projected.tabs[0].tab_id = "wH:tG".into();
+    projected.panes[0].workspace_id = "wH".into();
+    projected.panes[0].tab_id = "wH:tG".into();
+    projected.panes[0].pane_id = "wH:p1R".into();
+    projected.focused_workspace_id = Some("wH".into());
+    projected.focused_tab_id = Some("wH:tG".into());
+    projected.focused_pane_id = Some("wH:p1R".into());
+    state.set_endpoint_snapshot(&remote_id, Box::new(projected));
+    assert!(state.activate_endpoint_projection(&remote_id));
+
+    let mut surf = surface();
+    surf.panes[0].pane_id = "wH:p1R".into();
+    state.set_pane_surface(surf);
+    state.compose(106, 24).expect("remote frame");
+
+    let pane = state.hits.panes[0].rect;
+    state.handle_raw_events(vec![RawInputEvent::Mouse(crossterm::event::MouseEvent {
+        kind: MouseEventKind::Down(MouseButton::Right),
+        column: pane.x + 1,
+        row: pane.y,
+        modifiers: KeyModifiers::empty(),
+    })]);
+    state.compose(106, 24).expect("pane context menu");
+    let copy_pane_index = match state.overlay.as_ref() {
+        Some(ClientShellOverlay::ContextMenu(menu)) => menu
+            .items()
+            .iter()
+            .position(|item| item.action == ClientContextMenuAction::CopyPaneId)
+            .expect("copy pane id item"),
+        _ => panic!("pane context menu"),
+    };
+    let copy_pane_row = state.hits.context_menu_rows[copy_pane_index].0;
+    let outcome =
+        state.handle_raw_events(vec![RawInputEvent::Mouse(crossterm::event::MouseEvent {
+            kind: MouseEventKind::Down(MouseButton::Left),
+            column: copy_pane_row.x + 1,
+            row: copy_pane_row.y,
+            modifiers: KeyModifiers::empty(),
+        })]);
+    assert!(matches!(
+        &outcome.actions[..],
+        [ClientShellAction::ClipboardWriteWithFeedback { bytes, feedback }]
+            if bytes == b"m4pro-14/wH/tG/p1R"
+                && feedback == "copied pane id: m4pro-14/wH/tG/p1R"
     ));
 }
