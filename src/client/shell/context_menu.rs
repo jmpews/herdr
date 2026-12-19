@@ -1,5 +1,19 @@
 use super::*;
 
+const COPY_FEEDBACK_VALUE_MAX_CHARS: usize = 36;
+
+pub(super) fn format_copy_feedback(label: &str, value: &str) -> String {
+    let char_count = value.chars().count();
+    if char_count <= COPY_FEEDBACK_VALUE_MAX_CHARS {
+        return format!("{label}: {value}");
+    }
+    let truncated: String = value
+        .chars()
+        .take(COPY_FEEDBACK_VALUE_MAX_CHARS.saturating_sub(1))
+        .collect();
+    format!("{label}: {truncated}…")
+}
+
 impl ClientContextMenuOverlay {
     pub(super) fn items(&self) -> Vec<ClientContextMenuItem> {
         use ClientContextMenuAction as Action;
@@ -439,9 +453,13 @@ impl ClientShellState {
                 outcome,
             ),
             ClientContextMenuAction::CopyPaneId => {
+                let feedback = format_copy_feedback("copied pane id", &pane_id);
                 outcome
                     .actions
-                    .push(ClientShellAction::ClipboardWrite(pane_id.into_bytes()));
+                    .push(ClientShellAction::ClipboardWriteWithFeedback {
+                        bytes: pane_id.into_bytes(),
+                        feedback,
+                    });
             }
             ClientContextMenuAction::CopySessionId => {
                 self.push_endpoint_method_with_kind(

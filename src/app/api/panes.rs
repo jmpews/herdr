@@ -168,7 +168,7 @@ impl App {
         let Some((ws_idx, pane_id)) = self.parse_pane_id(&target.pane_id) else {
             return pane_not_found(id, &target.pane_id);
         };
-        self.refresh_agy_agent_session(ws_idx, pane_id, false);
+        self.refresh_agy_agent_session(ws_idx, pane_id, true);
         let Some(pane) = self.pane_info(ws_idx, pane_id) else {
             return pane_not_found(id, &target.pane_id);
         };

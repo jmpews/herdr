@@ -561,7 +561,8 @@ fn pane_context_menu_copies_pane_id_and_agent_session_id() {
         })]);
     assert!(matches!(
         &copy_pane_outcome.actions[..],
-        [ClientShellAction::ClipboardWrite(bytes)] if bytes == b"pane_1"
+        [ClientShellAction::ClipboardWriteWithFeedback { bytes, feedback }]
+            if bytes == b"pane_1" && feedback == "copied pane id: pane_1"
     ));
 
     state.compose(106, 24).expect("composed frame");
@@ -623,7 +624,62 @@ fn pane_context_menu_copies_pane_id_and_agent_session_id() {
     assert!(!repaint);
     assert!(matches!(
         &actions[..],
-        [ClientShellAction::ClipboardWrite(bytes)] if bytes == b"sess-abc-123"
+        [ClientShellAction::ClipboardWriteWithFeedback { bytes, feedback }]
+            if bytes == b"sess-abc-123" && feedback == "copied session id: sess-abc-123"
+    ));
+
+    // Long session paths are copied in full while the toast feedback truncates cleanly.
+    let long_session =
+        "/Users/example/.omp/agent/sessions/2026-12-20T01-00-00_abcdef0123456789.jsonl";
+    state.handle_raw_events(vec![RawInputEvent::Mouse(crossterm::event::MouseEvent {
+        kind: MouseEventKind::Down(MouseButton::Right),
+        column: pane.x + 1,
+        row: pane.y,
+        modifiers: KeyModifiers::empty(),
+    })]);
+    state.compose(106, 24).expect("pane context menu");
+    let copy_session_row = state.hits.context_menu_rows[copy_session_index].0;
+    let outcome =
+        state.handle_raw_events(vec![RawInputEvent::Mouse(crossterm::event::MouseEvent {
+            kind: MouseEventKind::Down(MouseButton::Left),
+            column: copy_session_row.x + 1,
+            row: copy_session_row.y,
+            modifiers: KeyModifiers::empty(),
+        })]);
+    let [ClientShellAction::Endpoint { request, .. }] = &outcome.actions[..] else {
+        panic!("copy session id should query pane.get");
+    };
+    let pane_with_long_session: crate::api::schema::PaneInfo =
+        serde_json::from_value(serde_json::json!({
+            "pane_id": "pane_1",
+            "terminal_id": "term_1",
+            "workspace_id": "ws_1",
+            "tab_id": "tab_1",
+            "focused": true,
+            "agent_status": "idle",
+            "agent_session": {
+                "source": "herdr:omp",
+                "agent": "omp",
+                "kind": "path",
+                "value": long_session
+            },
+            "revision": 2
+        }))
+        .expect("valid pane info");
+    let (repaint, actions) = state.handle_endpoint_result(
+        "boot-1",
+        &request.id,
+        Ok(crate::api::schema::ResponseResult::PaneInfo {
+            pane: pane_with_long_session,
+        }),
+    );
+    assert!(!repaint);
+    assert!(matches!(
+        &actions[..],
+        [ClientShellAction::ClipboardWriteWithFeedback { bytes, feedback }]
+            if bytes == long_session.as_bytes()
+                && feedback.starts_with("copied session id: /Users/example/")
+                && feedback.ends_with('…')
     ));
 
     // Missing agent session reports a transient error instead of writing to the clipboard.
@@ -701,6 +757,30 @@ fn right_clicking_sidebar_agent_opens_pane_context_menu() {
         kind: MouseEventKind::Down(MouseButton::Right),
         column: agent_row.x + 1,
         row: agent_row.y,
+        modifiers: KeyModifiers::empty(),
+    })]);
+    assert!(matches!(
+        state.overlay,
+        Some(ClientShellOverlay::ContextMenu(ClientContextMenuOverlay {
+            target: ClientContextMenuTarget::Pane { ref pane_id, .. },
+            ..
+        })) if pane_id == "pane_1"
+    ));
+
+    // Collapsed sidebar agent icons must also open the pane context menu on right-click.
+    state.overlay = None;
+    state.sidebar_collapsed = true;
+    state.compose(106, 24).expect("collapsed sidebar frame");
+    let collapsed_agent_row = state
+        .hits
+        .agents
+        .first()
+        .expect("collapsed sidebar agent hit row")
+        .0;
+    state.handle_raw_events(vec![RawInputEvent::Mouse(crossterm::event::MouseEvent {
+        kind: MouseEventKind::Down(MouseButton::Right),
+        column: collapsed_agent_row.x,
+        row: collapsed_agent_row.y,
         modifiers: KeyModifiers::empty(),
     })]);
     assert!(matches!(

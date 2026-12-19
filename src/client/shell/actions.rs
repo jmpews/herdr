@@ -662,11 +662,16 @@ impl ClientShellState {
                             .map(|session| session.value.as_str())
                             .filter(|value| !value.is_empty())
                         {
+                            let feedback = super::context_menu::format_copy_feedback(
+                                "copied session id",
+                                session_id,
+                            );
                             (
                                 false,
-                                vec![ClientShellAction::ClipboardWrite(
-                                    session_id.as_bytes().to_vec(),
-                                )],
+                                vec![ClientShellAction::ClipboardWriteWithFeedback {
+                                    bytes: session_id.as_bytes().to_vec(),
+                                    feedback,
+                                }],
                             )
                         } else {
                             self.set_endpoint_error("pane has no agent session id");
